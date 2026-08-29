@@ -751,3 +751,84 @@ class AIMZ_VideoDurationSelector:
         return (total_frames, final_seconds, effective_fps, raw_frames, source_seconds)
 
 
+class AIMZ_CelAnimationRate:
+    @classmethod
+    def INPUT_TYPES(s):
+        return {
+            "required": {
+                "images": ("IMAGE", {"tooltip": "Input video frame sequence (Tensor [B, H, W, C])"}),
+                "cadence": ([
+                    "12 fps (On Twos / 2-Koma @ 24fps)",
+                    "8 fps (On Threes / 3-Koma @ 24fps)",
+                    "6 fps (On Fours / 4-Koma @ 24fps)",
+                    "Custom Step",
+                    "Target FPS Match",
+                ], {"default": "12 fps (On Twos / 2-Koma @ 24fps)", "tooltip": "Animation cadence / frame hold interval"}),
+                "mode": ([
+                    "Keep Duration (Audio Sync / Hold Frames)",
+                    "Drop Frames (Decimate Batch / Reduce Frames)",
+                ], {"default": "Keep Duration (Audio Sync / Hold Frames)", "tooltip": "Keep Duration duplicates frames to maintain exact video duration and 100% audio sync. Drop Frames reduces batch size."}),
+                "custom_step": ("INT", {"default": 2, "min": 1, "max": 120, "step": 1, "tooltip": "Step interval when 'Custom Step' cadence is selected"}),
+                "target_fps": ("FLOAT", {"default": 12.0, "min": 1.0, "max": 120.0, "step": 0.5, "round": 0.01, "tooltip": "Desired visual framerate when 'Target FPS Match' is selected"}),
+                "offset": ("INT", {"default": 0, "min": 0, "max": 60, "step": 1, "tooltip": "Sample offset inside each step window (0 = first frame of chunk)"}),
+            },
+            "optional": {
+                "audio": ("AUDIO", {"forceInput": True, "tooltip": "Optional audio passthrough for convenient single-node wiring (None-safe)"}),
+                "source_fps": ("FLOAT", {"forceInput": True, "tooltip": "Source FPS if using Target FPS Match (Default: 24.0)"}),
+            }
+        }
+
+    RETURN_TYPES = ("IMAGE", "AUDIO", "FLOAT", "INT", "INT")
+    RETURN_NAMES = ("images", "audio", "effective_fps", "step_size", "frame_count")
+    FUNCTION = "apply_cel_rate"
+    CATEGORY = "AIMZ/Video"
+
+    def apply_cel_rate(self, images, cadence="12 fps (On Twos / 2-Koma @ 24fps)", mode="Keep Duration (Audio Sync / Hold Frames)",
+                       custom_step=2, target_fps=12.0, offset=0, audio=None, source_fps=None):
+        if images is None or not isinstance(images, torch.Tensor) or images.shape[0] == 0:
+            return (images, audio, 24.0, 1, 0)
+
+        B = images.shape[0]
+        s_fps = safe_float(source_fps) or 24.0
+
+        # 1. Determine Step Size
+        if cadence == "12 fps (On Twos / 2-Koma @ 24fps)":
+            step = 2
+            eff_fps = s_fps / 2.0
+        elif cadence == "8 fps (On Threes / 3-Koma @ 24fps)":
+            step = 3
+            eff_fps = s_fps / 3.0
+        elif cadence == "6 fps (On Fours / 4-Koma @ 24fps)":
+            step = 4
+            eff_fps = s_fps / 4.0
+        elif cadence == "Custom Step":
+            step = max(1, int(custom_step))
+            eff_fps = s_fps / float(step)
+        elif cadence == "Target FPS Match":
+            t_fps = safe_float(target_fps) or 12.0
+            step = max(1, int(round(s_fps / max(0.1, t_fps))))
+            eff_fps = s_fps / float(step)
+        else:
+            step = 2
+            eff_fps = 12.0
+
+        if step <= 1:
+            return (images, audio, s_fps, 1, B)
+
+        off = max(0, min(int(offset), step - 1))
+
+        # 2. Compute Output Indices (Pure GPU / Zero Copy)
+        if mode == "Keep Duration (Audio Sync / Hold Frames)":
+            # Map every frame i in [0, B-1] to its chunk's held frame
+            indices = [min(B - 1, (i // step) * step + off) for i in range(B)]
+        else:
+            # Decimate / Drop: take one frame per step
+            indices = [min(B - 1, base + off) for base in range(0, B, step)]
+
+        indices_tensor = torch.tensor(indices, dtype=torch.long, device=images.device)
+        out_images = images[indices_tensor]
+        out_count = out_images.shape[0]
+
+        return (out_images, audio, round(eff_fps, 2), step, out_count)
+
+

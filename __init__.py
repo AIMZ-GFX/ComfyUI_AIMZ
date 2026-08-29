@@ -8,6 +8,7 @@ from .nodes import (
     AIMZ_PreviewImageNoneSafe,
     AIMZ_SelectiveGroupBypasser,
     AIMZ_VideoDurationSelector,
+    AIMZ_CelAnimationRate,
 )
 
 NODE_CLASS_MAPPINGS = {
@@ -20,6 +21,7 @@ NODE_CLASS_MAPPINGS = {
     "AIMZ_PreviewImageNoneSafe": AIMZ_PreviewImageNoneSafe,
     "AIMZ_SelectiveGroupBypasser": AIMZ_SelectiveGroupBypasser,
     "AIMZ_VideoDurationSelector": AIMZ_VideoDurationSelector,
+    "AIMZ_CelAnimationRate": AIMZ_CelAnimationRate,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -32,6 +34,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "AIMZ_PreviewImageNoneSafe": "AIMZ Preview Image (None Safe)",
     "AIMZ_SelectiveGroupBypasser": "AIMZ Selective Group Bypasser",
     "AIMZ_VideoDurationSelector": "AIMZ Video Duration Selector",
+    "AIMZ_CelAnimationRate": "AIMZ Cel Animation Rate (2-Koma / Frame Hold)",
 }
 
 WEB_DIRECTORY = "./web"
